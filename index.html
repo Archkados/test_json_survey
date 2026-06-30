@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Document</title>
+</head>
+<body>
+  <div class="top"><input type="file" id="file" accept=".json"></div>
+  <div class="card">
+    <div class="bar">Анкета</div>
+    <div id="list"><div class="q">Выбери JSON-файл анкеты выше ↑</div></div>
+    <div class="submit"><button id="btn" onclick="submit()" disabled>Сохранить ответы</button></div>
+  </div>
+  <pre id="out" style="display:none"></pre>
+
+<script>
+let SURVEY = null;
+const answers = {};
+
+document.getElementById("file").onchange = e => {
+  const r = new FileReader();
+  r.onload = () => {
+    try { SURVEY = JSON.parse(r.result); for(const k in answers) delete answers[k]; render(); }
+    catch(err){ alert("Битый JSON: " + err.message); }
+  };
+  r.readAsText(e.target.files[0], "utf-8");
+};
+
+function cmp(a, op, val){
+  const arr = Array.isArray(a) ? a.map(String) : null;
+  a = a==null ? "" : String(a);
+  const x = parseFloat(a), y = parseFloat(val);
+  if(op==="equals") return a===String(val);
+  if(op==="not equals") return a!==String(val);
+  if(op==="greater than") return x>y;
+  if(op==="greater than or equal to") return x>=y;
+  if(op==="less than") return x<y;
+  if(op==="less than or equal to") return x<=y;
+  if(op==="contains") return arr ? arr.includes(String(val)) : a.includes(String(val));
+  if(op==="not contains") return arr ? !arr.includes(String(val)) : !a.includes(String(val));
+  if(op==="matches"){ try{ return new RegExp(val).test(a); }catch(e){ return false; } }
+  if(op==="quantity-gte") return (arr?arr.length:(a?1:0)) >= +val;
+  return true;
+}
+
+function show(c){
+  if(!c) return true;
+  if(c.subconditions){
+    const r = c.subconditions.map(show);
+    return c.operation==="and" ? r.every(Boolean) : r.some(Boolean);
+  }
+  return cmp(answers[c.id], c.operation, c.value);
+}
+
+const iso  = d => { const m=String(d).match(/(\d{2})\.(\d{2})\.(\d{4})/); return m?m[3]+"-"+m[2]+"-"+m[1]:""; };
+const unIso= d => { const m=String(d).match(/(\d{4})-(\d{2})-(\d{2})/); return m?m[3]+"."+m[2]+"."+m[1]:d; };
+
+function render(){
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  let blocked = false;
+
+  SURVEY.data.questions.forEach(q => {
+    if(q.show_if && !show(q.show_if)) return;         
+    const screen = q.id.startsWith("SCREEN");  
+    if(screen) blocked = true;
+
+    const box = document.createElement("div");
+    box.className = "q" + (screen ? " screen" : "");
+    box.innerHTML = '<div class="qt">' + q.question + '</div>';
+    if(screen){ list.appendChild(box); return; }
+
+    const t = q.question_type;
+
+    if(t === "single_select"){
+      q.options.forEach(o => {
+        const l = document.createElement("label"); l.className = "opt";
+        l.innerHTML = '<input type="radio" name="'+q.id+'">' + o.text;
+        if(String(answers[q.id])===String(o.id)) l.querySelector("input").checked = true;
+        l.querySelector("input").onchange = () => { answers[q.id] = o.id; render(); };
+        box.appendChild(l);
+      });
+    }
+    else if(t === "single_text_field"){
+      const i = document.createElement("input"); i.type = "text";
+      i.value = answers[q.id] || "";
+      i.oninput = () => answers[q.id] = i.value;
+      box.appendChild(i);
+      if(q.validations){
+        const wrap = document.createElement("div"); wrap.className = "save";
+        const b = document.createElement("button"); b.textContent = "Сохранить";
+        const e = document.createElement("div"); e.className = "err";
+        b.onclick = () => {
+          const v = answers[q.id] || "";
+          const bad = q.validations.find(r => !cmp(v, r.operation, r.value));
+          e.textContent = bad ? "⚠ " + bad.on_fail_message : "";
+        };
+        wrap.appendChild(b); box.appendChild(wrap); box.appendChild(e);
+      }
+    }
+    else if(t === "date_picker"){
+      const i = document.createElement("input"); i.type = "date";
+      if(q.min_date) i.min = iso(q.min_date);
+      if(q.max_date) i.max = iso(q.max_date);
+      if(answers[q.id]) i.value = iso(answers[q.id]);
+      i.onchange = () => { answers[q.id] = unIso(i.value); render(); };
+      box.appendChild(i);
+      box.insertAdjacentHTML("beforeend",
+        '<div class="hint">допустимо: ' + (q.min_date||"") + '–' + (q.max_date||"") + '</div>');
+    }
+
+    list.appendChild(box);
+  });
+
+  const btn = document.getElementById("btn");
+  btn.disabled = blocked;
+  btn.textContent = blocked ? "Регистрация недоступна" : "Сохранить ответы";
+}
+
+function submit(){
+  const out = document.getElementById("out");
+  out.textContent = JSON.stringify(answers, null, 2);
+  out.style.display = "block";
+  out.scrollIntoView({ behavior: "smooth" });
+}
+</script>
+</body>
+</html>
